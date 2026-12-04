@@ -1,5 +1,5 @@
 /*
-Copyright (c) 2022 Dell Inc, or its subsidiaries.
+Copyright (c) 2022-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ import (
 	"context"
 
 	api "github.com/dell/gopowerscale/api/v1"
+	apiv27 "github.com/dell/gopowerscale/api/v27"
 	apiV5 "github.com/dell/gopowerscale/api/v5"
 )
 
@@ -149,9 +150,75 @@ func (c *Client) ClearQuotaByID(ctx context.Context, id string) error {
 	return api.DeleteIsiQuotaByID(ctx, c.API, id)
 }
 
-// ClearQuotaByIDWithZone removes the quota from a volume by quota id with access zone
+// CreateQuotaWithPathAndZone creates a directory quota on path in the given
+// access zone using the OneFS 9.16.0+ (PAPI v27) zone-aware quota endpoint.
+func (c *Client) CreateQuotaWithPathAndZone(
+	ctx context.Context, path, zone string, container bool, size, softLimit, advisoryLimit, softGracePrd int64,
+) (string, error) {
+	return apiv27.CreateIsiQuotaWithZone(
+		ctx, c.API, path, zone, container, size, softLimit, advisoryLimit, softGracePrd)
+}
+
+// GetQuotaWithPathAndZone returns the quota for a path scoped to the given
+// access zone using the v27 zone-aware quota endpoint.
+func (c *Client) GetQuotaWithPathAndZone(ctx context.Context, path, zone string) (Quota, error) {
+	quota, err := apiv27.GetIsiQuotaWithZone(ctx, c.API, path, zone)
+	if err != nil {
+		return nil, err
+	}
+	return quota, nil
+}
+
+// GetAllQuotasWithZone returns all quotas visible in the given access zone
+// using the v27 zone-aware quota endpoint.
+func (c *Client) GetAllQuotasWithZone(ctx context.Context, zone string) (QuotaList, error) {
+	quotas, err := apiv27.GetAllIsiQuotaWithZone(ctx, c.API, zone)
+	if err != nil {
+		return nil, err
+	}
+	return quotas, nil
+}
+
+// GetQuotaByIDWithZone returns a specific quota by ID scoped to the given access
+// zone using the v27 zone-aware quota endpoint.
+func (c *Client) GetQuotaByIDWithZone(ctx context.Context, id, zone string) (Quota, error) {
+	quota, err := apiv27.GetIsiQuotaByIDWithZone(ctx, c.API, id, zone)
+	if err != nil {
+		return nil, err
+	}
+	return quota, nil
+}
+
+// UpdateQuotaSizeByIDWithZone modifies the max size (hard threshold) of a quota
+// by ID in the given access zone using the v27 endpoint, carrying the full
+// hard/soft/advisory/grace set so no threshold is dropped.
+func (c *Client) UpdateQuotaSizeByIDWithZone(
+	ctx context.Context, id, zone string, size, softLimit, advisoryLimit, softGracePrd int64,
+) error {
+	return apiv27.UpdateIsiQuotaHardThresholdByIDWithZone(
+		ctx, c.API, id, zone, size, softLimit, advisoryLimit, softGracePrd)
+}
+
+// UpdateQuotaThresholdsByIDWithZone modifies only the threshold parameters
+// supplied in params for a quota by ID in the given access zone using the v27
+// endpoint (CSI ControllerModifyVolume path). It mirrors the ModifyQuotaByID
+// contract: params keys are AdvisoryLimit, SoftLimit, and SoftGracePrd, and only
+// the supplied keys are sent, so unspecified thresholds are left unchanged (a
+// supplied nil/0 clears that threshold). The hard threshold is never modified.
+func (c *Client) UpdateQuotaThresholdsByIDWithZone(
+	ctx context.Context, id, zone string, params map[string]interface{},
+) error {
+	return apiv27.UpdateIsiQuotaThresholdsByIDWithZone(ctx, c.API, id, zone, params)
+}
+
+// ClearQuotaByIDWithZone removes the quota from a volume by quota id with access
+// zone, targeting the OneFS 9.16.0+ (PAPI v27) zone-aware quota endpoint.
+//
+// NOTE: This method requires OneFS 9.16+ (PAPI v27). Unlike ClearQuotaByID
+// (which uses the legacy v1 endpoint), this re-targeted method will fail against
+// clusters older than OneFS 9.16. Callers on older OneFS must use ClearQuotaByID.
 func (c *Client) ClearQuotaByIDWithZone(ctx context.Context, id, zone string) error {
-	return api.DeleteIsiQuotaByIDWithZone(ctx, c.API, id, zone)
+	return apiv27.DeleteIsiQuotaByIDWithZone(ctx, c.API, id, zone)
 }
 
 // IsQuotaLicenseActivated checks if SmartQuotas has been activated (either licensed or in evaluation)

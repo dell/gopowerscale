@@ -1,5 +1,5 @@
 /*
-Copyright (c) 2019-2025 Dell Inc, or its subsidiaries.
+Copyright (c) 2019-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/dell/gopowerscale/api"
 	apiv1 "github.com/dell/gopowerscale/api/v1"
 	"github.com/dell/gopowerscale/mocks"
 	"github.com/stretchr/testify/assert"
@@ -496,4 +497,111 @@ func TestGetSnapshotIsiPath(t *testing.T) {
 
 	_, err = client.GetSnapshotIsiPath(context.Background(), isiPath, "test-snapshot", accessZone)
 	assert.Nil(t, err)
+}
+
+// zoneSnapshotNotFound is the error OneFS returns for a snapshot outside the caller's zone.
+var zoneSnapshotNotFound = &api.JSONError{
+	StatusCode: 404,
+	Err:        []api.Error{{Code: "AEC_NOT_FOUND", Message: "Snapshot not found"}},
+}
+
+func TestGetIsiSnapshotsWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	var gotPath, gotZone string
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(nil).Run(func(args mock.Arguments) {
+		gotPath = args.String(1)
+		params := args.Get(3).(api.OrderedValues)
+		gotZone = params.StringGet("zone")
+		*args.Get(5).(**apiv1.GetIsiSnapshotsResp) = &apiv1.GetIsiSnapshotsResp{
+			SnapshotList: []*apiv1.IsiSnapshot{{ID: 12345, Name: "snap1"}, {ID: 12346, Name: "snap2"}},
+		}
+	}).Once()
+
+	snapshots, err := client.GetIsiSnapshotsWithZone(defaultCtx, "tenant-a")
+	assert.NoError(t, err)
+	assert.Len(t, snapshots, 2)
+	assert.Equal(t, "platform/27/snapshot/snapshots", gotPath)
+	assert.Equal(t, "tenant-a", gotZone)
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(zoneSnapshotNotFound).Once()
+	snapshots, err = client.GetIsiSnapshotsWithZone(defaultCtx, "tenant-a")
+	assert.Nil(t, snapshots)
+	assert.Same(t, zoneSnapshotNotFound, err)
+}
+
+func TestGetIsiSnapshotWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	var gotPath, gotID, gotZone string
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(nil).Run(func(args mock.Arguments) {
+		gotPath, gotID = args.String(1), args.String(2)
+		params := args.Get(3).(api.OrderedValues)
+		gotZone = params.StringGet("zone")
+		*args.Get(5).(**apiv1.GetIsiSnapshotsResp) = &apiv1.GetIsiSnapshotsResp{
+			SnapshotList: []*apiv1.IsiSnapshot{{ID: 12345, Name: "snap1"}},
+		}
+	}).Once()
+
+	snapshot, err := client.GetIsiSnapshotWithZone(defaultCtx, "snap1", "tenant-a")
+	assert.NoError(t, err)
+	if assert.NotNil(t, snapshot) {
+		assert.Equal(t, int64(12345), snapshot.ID)
+	}
+	assert.Equal(t, "platform/27/snapshot/snapshots", gotPath)
+	assert.Equal(t, "snap1", gotID)
+	assert.Equal(t, "tenant-a", gotZone)
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(zoneSnapshotNotFound).Once()
+	snapshot, err = client.GetIsiSnapshotWithZone(defaultCtx, "12345", "tenant-b")
+	assert.Nil(t, snapshot)
+	assert.Same(t, zoneSnapshotNotFound, err)
+}
+
+func TestCreateIsiSnapshotWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	var gotPath, gotZone string
+	var gotBody interface{}
+	client.API.(*mocks.Client).On("Post", anyArgs...).Return(nil).Run(func(args mock.Arguments) {
+		params := args.Get(3).(api.OrderedValues)
+		gotPath, gotZone, gotBody = args.String(1), params.StringGet("zone"), args.Get(5)
+		*args.Get(6).(**apiv1.IsiSnapshot) = &apiv1.IsiSnapshot{ID: 12345, Name: "snap1"}
+	}).Once()
+
+	snapshot, err := client.CreateIsiSnapshotWithZone(defaultCtx, "/ifs/tenant-a/vol-1", "snap1", "tenant-a")
+	assert.NoError(t, err)
+	if assert.NotNil(t, snapshot) {
+		assert.Equal(t, int64(12345), snapshot.ID)
+	}
+	assert.Equal(t, "platform/27/snapshot/snapshots", gotPath)
+	assert.Equal(t, "tenant-a", gotZone)
+	assert.Equal(t, &apiv1.SnapshotPath{Path: "/ifs/tenant-a/vol-1", Name: "snap1"}, gotBody)
+
+	client.API.(*mocks.Client).On("Post", anyArgs...).Return(zoneSnapshotNotFound).Once()
+	snapshot, err = client.CreateIsiSnapshotWithZone(defaultCtx, "/ifs/tenant-b/vol-2", "snap2", "tenant-a")
+	assert.Nil(t, snapshot)
+	assert.Same(t, zoneSnapshotNotFound, err)
+}
+
+func TestRemoveIsiSnapshotWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+	client.API.(*mocks.Client).Calls = nil
+
+	var gotPath, gotID, gotZone string
+	client.API.(*mocks.Client).On("Delete", anyArgs[0:6]...).Return(nil).Run(func(args mock.Arguments) {
+		params := args.Get(3).(api.OrderedValues)
+		gotPath, gotID, gotZone = args.String(1), args.String(2), params.StringGet("zone")
+	}).Once()
+
+	err := client.RemoveIsiSnapshotWithZone(defaultCtx, "12345", "tenant-a")
+	assert.NoError(t, err)
+	assert.Equal(t, "platform/27/snapshot/snapshots", gotPath)
+	assert.Equal(t, "12345", gotID)
+	assert.Equal(t, "tenant-a", gotZone)
+	client.API.(*mocks.Client).AssertNotCalled(t, "Get", anyArgs[0:6]...)
+
+	client.API.(*mocks.Client).On("Delete", anyArgs[0:6]...).Return(zoneSnapshotNotFound).Once()
+	err = client.RemoveIsiSnapshotWithZone(defaultCtx, "12345", "tenant-b")
+	assert.Same(t, zoneSnapshotNotFound, err)
 }
