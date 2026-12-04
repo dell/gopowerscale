@@ -17,8 +17,8 @@ build:
 # Tests-related tasks
 #
 .PHONY: unit-test
-unit-test: build
-	go test -json ./... -run ^Test
+unit-test:
+	@bash -c 'eval "$$(cd ../.. && tools/get-project-ci-params.sh gopowerscale)"; GITHUB_OUTPUT=/dev/null ../../.github/actions/go-code-tester/entrypoint.sh "$$CODE_COVERAGE_TARGET" "." "$$SKIP_LIST" "true" "$$SKIP_TEST" "$$RUN_TEST" "$$EXCLUDE_DIRECTORIES"'
 
 .PHONY: coverage
 coverage: build

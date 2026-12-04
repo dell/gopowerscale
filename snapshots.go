@@ -1,5 +1,5 @@
 /*
-Copyright (c) 2019 Dell Inc, or its subsidiaries.
+Copyright (c) 2019-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	api "github.com/dell/gopowerscale/api/v1"
+	apiv27 "github.com/dell/gopowerscale/api/v27"
 )
 
 const (
@@ -258,4 +259,40 @@ func (c *Client) GetSnapshotIsiPath(
 		return parts[1], nil
 	}
 	return path.Join(zone.Path, snapShot, snapshot.Name, path.Base(snapshot.Path)), nil
+}
+
+// GetIsiSnapshotsWithZone returns the snapshots in the given access zone using
+// the OneFS PAPI v27 zone-aware snapshot endpoint (OneFS 9.16.0+).
+func (c *Client) GetIsiSnapshotsWithZone(
+	ctx context.Context, zone string,
+) (SnapshotList, error) {
+	snapshots, err := apiv27.GetIsiSnapshotsWithZone(ctx, c.API, zone)
+	if err != nil {
+		return nil, err
+	}
+	return snapshots.SnapshotList, nil
+}
+
+// GetIsiSnapshotWithZone returns the snapshot matching identity (ID or name) in
+// the given access zone using the OneFS PAPI v27 zone-aware snapshot endpoint.
+func (c *Client) GetIsiSnapshotWithZone(
+	ctx context.Context, identity, zone string,
+) (Snapshot, error) {
+	return apiv27.GetIsiSnapshotWithZone(ctx, c.API, identity, zone)
+}
+
+// CreateIsiSnapshotWithZone creates a snapshot of path in the given access zone
+// using the OneFS PAPI v27 zone-aware snapshot endpoint.
+func (c *Client) CreateIsiSnapshotWithZone(
+	ctx context.Context, path, snapshotName, zone string,
+) (Snapshot, error) {
+	return apiv27.CreateIsiSnapshotWithZone(ctx, c.API, path, snapshotName, zone)
+}
+
+// RemoveIsiSnapshotWithZone removes the snapshot matching identity (ID or name)
+// in the given access zone using the OneFS PAPI v27 zone-aware snapshot endpoint.
+func (c *Client) RemoveIsiSnapshotWithZone(
+	ctx context.Context, identity, zone string,
+) error {
+	return apiv27.RemoveIsiSnapshotWithZone(ctx, c.API, identity, zone)
 }

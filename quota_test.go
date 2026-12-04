@@ -1,5 +1,5 @@
 /*
-Copyright (c) 2022-2025 Dell Inc, or its subsidiaries.
+Copyright (c) 2022-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/dell/gopowerscale/api"
 	apiv1 "github.com/dell/gopowerscale/api/v1"
 	"github.com/dell/gopowerscale/mocks"
 	"github.com/stretchr/testify/assert"
@@ -253,9 +254,15 @@ func TestClearQuotaWithPath(t *testing.T) {
 }
 
 func TestClearQuotaByIDWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
 	client.API.(*mocks.Client).On("Delete", anyArgs[0:6]...).Return(nil).Once()
-	err := client.ClearQuotaByIDWithZone(defaultCtx, quotaID, zone)
+	err := client.ClearQuotaByIDWithZone(defaultCtx, "quota-1", "tenant-a")
 	assert.Nil(t, err)
+
+	client.API.(*mocks.Client).On("Delete", anyArgs[0:6]...).Return(fmt.Errorf("not found")).Once()
+	err = client.ClearQuotaByIDWithZone(defaultCtx, "quota-1", "tenant-a")
+	assert.NotNil(t, err)
 }
 
 func TestClearQuotaByID(t *testing.T) {
@@ -265,6 +272,121 @@ func TestClearQuotaByID(t *testing.T) {
 
 	client.API.(*mocks.Client).On("Delete", anyArgs[0:6]...).Return(fmt.Errorf("not found")).Once()
 	err = client.ClearQuotaByID(defaultCtx, quotaID)
+	assert.NotNil(t, err)
+}
+
+func TestCreateQuotaWithPathAndZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	client.API.(*mocks.Client).On("Post", anyArgs...).Return(nil).Run(func(args mock.Arguments) {
+		resp := args.Get(6).(*apiv1.IsiQuota)
+		*resp = apiv1.IsiQuota{ID: "quota-1"}
+	}).Once()
+	id, err := client.CreateQuotaWithPathAndZone(defaultCtx, "/ifs/tenant-a/vol-1", "tenant-a", container, size, softLimit, advisoryLimit, softGracePrd)
+	assert.Nil(t, err)
+	assert.Equal(t, "quota-1", id)
+
+	client.API.(*mocks.Client).On("Post", anyArgs...).Return(fmt.Errorf("backend error")).Once()
+	_, err = client.CreateQuotaWithPathAndZone(defaultCtx, "/ifs/tenant-a/vol-1", "tenant-a", container, size, softLimit, advisoryLimit, softGracePrd)
+	assert.NotNil(t, err)
+
+	// AC-006: empty zone -> v27 request with the zone parameter omitted.
+	var emptyZoneParams api.OrderedValues
+	client.API.(*mocks.Client).On("Post", anyArgs...).Return(nil).Run(func(args mock.Arguments) {
+		emptyZoneParams = args.Get(3).(api.OrderedValues)
+		resp := args.Get(6).(*apiv1.IsiQuota)
+		*resp = apiv1.IsiQuota{ID: "quota-2"}
+	}).Once()
+	id, err = client.CreateQuotaWithPathAndZone(defaultCtx, "/ifs/vol-1", "", container, size, softLimit, advisoryLimit, softGracePrd)
+	assert.Nil(t, err)
+	assert.Equal(t, "quota-2", id)
+	_, hasZone := emptyZoneParams.StringGetOk("zone")
+	assert.False(t, hasZone)
+}
+
+func TestGetQuotaWithPathAndZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(nil).Run(func(args mock.Arguments) {
+		resp := args.Get(5).(*apiv1.IsiQuotaListResp)
+		*resp = apiv1.IsiQuotaListResp{Quotas: []apiv1.IsiQuota{{ID: "quota-1"}}}
+	}).Once()
+	q, err := client.GetQuotaWithPathAndZone(defaultCtx, "/ifs/tenant-a/vol-1", "tenant-a")
+	assert.Nil(t, err)
+	assert.NotNil(t, q)
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(fmt.Errorf("not found")).Once()
+	_, err = client.GetQuotaWithPathAndZone(defaultCtx, "/ifs/tenant-a/vol-1", "tenant-a")
+	assert.NotNil(t, err)
+}
+
+func TestGetAllQuotasWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(nil).Run(func(args mock.Arguments) {
+		resp := args.Get(5).(**apiv1.IsiQuotaListRespResume)
+		*resp = &apiv1.IsiQuotaListRespResume{Quotas: []*apiv1.IsiQuota{{ID: "quota-1"}}, Resume: ""}
+	}).Once()
+	list, err := client.GetAllQuotasWithZone(defaultCtx, "tenant-a")
+	assert.Nil(t, err)
+	assert.Len(t, list, 1)
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(fmt.Errorf("not found")).Once()
+	_, err = client.GetAllQuotasWithZone(defaultCtx, "tenant-a")
+	assert.NotNil(t, err)
+}
+
+func TestGetQuotaByIDWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(nil).Run(func(args mock.Arguments) {
+		resp := args.Get(5).(*apiv1.IsiQuotaListResp)
+		*resp = apiv1.IsiQuotaListResp{Quotas: []apiv1.IsiQuota{{ID: "quota-1"}}}
+	}).Once()
+	q, err := client.GetQuotaByIDWithZone(defaultCtx, "quota-1", "tenant-a")
+	assert.Nil(t, err)
+	assert.NotNil(t, q)
+
+	client.API.(*mocks.Client).On("Get", anyArgs[0:6]...).Return(fmt.Errorf("not found")).Once()
+	_, err = client.GetQuotaByIDWithZone(defaultCtx, "quota-1", "tenant-a")
+	assert.NotNil(t, err)
+}
+
+func TestUpdateQuotaSizeByIDWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	client.API.(*mocks.Client).On("Put", anyArgs...).Return(nil).Once()
+	err := client.UpdateQuotaSizeByIDWithZone(defaultCtx, "quota-1", "tenant-a", size, softLimit, advisoryLimit, softGracePrd)
+	assert.Nil(t, err)
+
+	client.API.(*mocks.Client).On("Put", anyArgs...).Return(fmt.Errorf("not found")).Once()
+	err = client.UpdateQuotaSizeByIDWithZone(defaultCtx, "quota-1", "tenant-a", size, softLimit, advisoryLimit, softGracePrd)
+	assert.NotNil(t, err)
+
+	// AC-006: empty zone -> v27 PUT with the zone parameter omitted.
+	var emptyZoneParams api.OrderedValues
+	client.API.(*mocks.Client).On("Put", anyArgs...).Return(nil).Run(func(args mock.Arguments) {
+		emptyZoneParams = args.Get(3).(api.OrderedValues)
+	}).Once()
+	err = client.UpdateQuotaSizeByIDWithZone(defaultCtx, "quota-1", "", size, softLimit, advisoryLimit, softGracePrd)
+	assert.Nil(t, err)
+	_, hasZone := emptyZoneParams.StringGetOk("zone")
+	assert.False(t, hasZone)
+}
+
+func TestUpdateQuotaThresholdsByIDWithZone(t *testing.T) {
+	client.API.(*mocks.Client).ExpectedCalls = nil
+
+	params := map[string]interface{}{
+		"SoftLimit": softLimit, "AdvisoryLimit": advisoryLimit, "SoftGracePrd": softGracePrd,
+	}
+
+	client.API.(*mocks.Client).On("Put", anyArgs...).Return(nil).Once()
+	err := client.UpdateQuotaThresholdsByIDWithZone(defaultCtx, "quota-1", "tenant-a", params)
+	assert.Nil(t, err)
+
+	client.API.(*mocks.Client).On("Put", anyArgs...).Return(fmt.Errorf("not found")).Once()
+	err = client.UpdateQuotaThresholdsByIDWithZone(defaultCtx, "quota-1", "tenant-a", params)
 	assert.NotNil(t, err)
 }
 
