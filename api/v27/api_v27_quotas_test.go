@@ -504,7 +504,7 @@ func TestUpdateIsiQuotaThresholdsByIDWithZone(t *testing.T) {
 		}
 	})
 
-	// Nitesh Issue 1 / verified on OneFS 9.17 (10.224.11.30): a ModifyVolume
+	// Nitesh Issue 1 / verified on OneFS 9.17 (192.0.2.30): a ModifyVolume
 	// that sets only AdvisoryLimit must send ONLY advisory; soft and soft_grace
 	// must be absent from the body so OneFS leaves them unchanged. The old
 	// always-send-all contract sent soft:null/soft_grace:null, which the live
